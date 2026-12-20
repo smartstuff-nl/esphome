@@ -114,6 +114,7 @@ sensor:
       device_class: problem
 
   - platform: uptime
+    id: puck_uptime
     name: "Uptime"
     entity_category: diagnostic
 
@@ -147,16 +148,19 @@ binary_sensor:
 
 button:
   - platform: template
+    id: watermeter_confirm_reading
     name: "Confirm Meter Reading"
     entity_category: config
     on_press:
       - lambda: 'id(water_meter_sensor).confirm_meter_reading();'
   - platform: template
+    id: watermeter_reset_test
     name: "Reset Test Volume"
     entity_category: config
     on_press:
       - lambda: 'id(water_meter_sensor).reset_test();'
   - platform: template
+    id: watermeter_recalibrate
     name: "Recalibrate Sensor"
     entity_category: config
     on_press:
@@ -194,6 +198,7 @@ number:
     initial_value: 100
     update_interval: never
   - platform: template
+    id: watermeter_set_reading
     name: "Set Meter Reading"
     entity_category: config
     unit_of_measurement: "m³"
@@ -208,11 +213,13 @@ number:
 
 text_sensor:
   - platform: template
+    id: puck_firmware_version
     name: "Firmware Version"
     entity_category: diagnostic
     update_interval: 60s
     lambda: 'return {"${product_version}"};'
   - platform: version
+    id: puck_esphome_version
     name: "ESPHome Version"
     hide_timestamp: true
 

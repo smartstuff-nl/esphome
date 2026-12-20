@@ -2,7 +2,7 @@ packages:
   druppelteller: !include druppelteller.yaml
 
 substitutions:
-  product_version: "0.1.11"
+  product_version: "0.1.12"
   release_build_path: build/druppelteller-connect
   # Gebruik -s connect_update_manifest_url om een lokale proefserver in te stellen.
   connect_update_manifest_url: "https://ota.smart-stuff.nl/drip/manifest.json"
@@ -25,6 +25,46 @@ external_components:
 
 druppelteller_connect:
   id: watermeter_connect
+
+web_server:
+  version: 3
+  sorting_groups:
+    - id: drip_web_water
+      name: "Watermeter"
+      sorting_weight: 10
+    - id: drip_web_dsmr
+      name: "DSMR-API"
+      sorting_weight: 20
+    - id: drip_web_maintenance
+      name: "Onderhoud"
+      sorting_weight: 30
+
+sensor:
+  - id: !extend water_meter_sensor
+    meter_reading:
+      web_server: { sorting_group_id: drip_web_water, sorting_weight: 10 }
+    flow_rate:
+      web_server: { sorting_group_id: drip_web_water, sorting_weight: 20 }
+    test_liters:
+      web_server: { sorting_group_id: drip_web_water, sorting_weight: 30 }
+    calibration_status:
+      web_server: { sorting_group_id: drip_web_water }
+    measurement_valid:
+      web_server: { sorting_group_id: drip_web_water }
+    sensor_connected:
+      web_server: { sorting_group_id: drip_web_water }
+    interrupted:
+      web_server: { sorting_group_id: drip_web_water }
+    storage_problem:
+      web_server: { sorting_group_id: drip_web_maintenance }
+  - id: !extend puck_uptime
+    web_server: { sorting_group_id: drip_web_maintenance }
+
+number:
+  - id: !extend watermeter_set_reading
+    web_server: { sorting_group_id: drip_web_water }
+  - id: !extend puck_status_brightness
+    web_server: { sorting_group_id: drip_web_maintenance }
 
 # Een korte druk koppelt. Twee korte drukken wissen een opgeslagen koppeling.
 binary_sensor:
@@ -58,28 +98,48 @@ update:
     id: connect_firmware_update
     name: "Druppelteller Firmware"
     manifest_id: connect_manifest
+    web_server: { sorting_group_id: drip_web_maintenance, sorting_weight: 20 }
 
 text_sensor:
+  - id: !extend puck_firmware_version
+    web_server: { sorting_group_id: drip_web_maintenance, sorting_weight: 10 }
+  - id: !extend puck_esphome_version
+    web_server: { sorting_group_id: drip_web_maintenance }
   - platform: template
     name: "DSMR-API pairing"
     entity_category: diagnostic
+    web_server: { sorting_group_id: drip_web_dsmr, sorting_weight: 10 }
     update_interval: 2s
     lambda: 'return {id(watermeter_connect).status()};'
 
 button:
+  - id: !extend watermeter_confirm_reading
+    web_server: { sorting_group_id: drip_web_water }
+  - id: !extend watermeter_reset_test
+    web_server: { sorting_group_id: drip_web_water }
+  - id: !extend watermeter_recalibrate
+    web_server: { sorting_group_id: drip_web_water }
+  - id: !extend watermeter_restart
+    web_server: { sorting_group_id: drip_web_maintenance }
+  - id: !extend puck_wifi_reset
+    web_server: { sorting_group_id: drip_web_maintenance }
   - platform: template
     name: "Ontkoppel DSMR-API"
     entity_category: config
+    disabled_by_default: true
+    web_server: { sorting_group_id: drip_web_dsmr, sorting_weight: 20 }
     on_press:
       - lambda: 'id(watermeter_connect).clear_pairing();'
   - platform: template
     name: "Check for firmware update"
     entity_category: config
+    web_server: { sorting_group_id: drip_web_maintenance, sorting_weight: 30 }
     on_press:
       - update.check: connect_firmware_update
   - platform: template
     name: "Install firmware update"
     entity_category: config
+    web_server: { sorting_group_id: drip_web_maintenance, sorting_weight: 40 }
     on_press:
       - if:
           condition:
