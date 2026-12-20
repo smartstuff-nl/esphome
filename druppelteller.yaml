@@ -75,8 +75,6 @@ sensor:
     sensor_b_pin: GPIO3
     sensor_c_pin: GPIO4
     led_pin: GPIO10
-    # Collector op ADC met 10 kOhm naar 3V3 en 22 kOhm / 100 nF naar GND.
-    # Meer licht = lagere ADC; verschil is led uit minus led aan.
     light_increases: false
     samples_per_channel: 16
     # Open tijdens het eerste inleren een kraan om normaal verbruik als positief te leren.
