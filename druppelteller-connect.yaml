@@ -2,7 +2,7 @@ packages:
   druppelteller: !include druppelteller.yaml
 
 substitutions:
-  product_version: "0.1.13"
+  product_version: "0.1.14"
   release_build_path: build/druppelteller-connect
   # Gebruik -s connect_update_manifest_url om een lokale proefserver in te stellen.
   connect_update_manifest_url: "https://ota.smart-stuff.nl/drip/manifest.json"

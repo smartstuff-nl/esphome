@@ -51,10 +51,27 @@ def embed_local_web_ui():
     if script is None:
         raise EsphomeError("ESPHome's bundled v3 web module could not be located")
 
-    # Hide the chart's overlaid min/max labels and retain the sparkline and current value.
-    module, axis_count = re.subn(r"\.axis\s*\{", ".axis{display:none!important;", script[1])
-    if axis_count != 1:
-        raise EsphomeError("ESPHome's v3 chart label style could not be located uniquely")
+    # Remove the inline sensor charts and the click handler that expands those rows.
+    module, charts = re.subn(
+        r"\$\{\w+\.domain===`sensor`\?\w+`<esp-entity-chart\b[^<]*</esp-entity-chart>`:\w+\}",
+        "",
+        script[1],
+    )
+    module, chart_actions = re.subn(
+        r' @click="\$\{this\._handleEntityRowClick\}"', "", module
+    )
+    if charts != 1 or chart_actions != 1:
+        raise EsphomeError("ESPHome's v3 sensor chart template could not be located uniquely")
+
+    # ESPHome uses the disabled-by-default flag in both its row filter and Show All.
+    # Exempt the disconnect button only in the browser, keeping its HA flag intact.
+    module, visibility_checks = re.subn(
+        r"\b(\w+)\.is_disabled_by_default\b",
+        r'(\1.is_disabled_by_default&&!(\1.domain==="button"&&\1.name==="Ontkoppel DSMR-API"))',
+        module,
+    )
+    if visibility_checks != 2:
+        raise EsphomeError("ESPHome's v3 web entity visibility checks could not be located")
     target = CORE.relative_build_path("druppelteller-web.js")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(module, encoding="utf-8")
