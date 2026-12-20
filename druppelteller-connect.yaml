@@ -1,0 +1,90 @@
+packages:
+  druppelteller: !include druppelteller.yaml
+
+substitutions:
+  product_version: "0.1.11"
+  release_build_path: build/druppelteller-connect
+  # Gebruik -s connect_update_manifest_url om een lokale proefserver in te stellen.
+  connect_update_manifest_url: "https://ota.smart-stuff.nl/drip/manifest.json"
+
+esphome:
+  project:
+    name: smartstuff.druppelteller_connect
+
+dashboard_import:
+  package_import_url: github://smartstuff-nl/esphome/druppelteller-connect.yaml@main
+  import_full_config: false
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/smartstuff-nl/esphome
+      ref: main
+      path: components
+    components: [druppelteller_connect]
+
+druppelteller_connect:
+  id: watermeter_connect
+
+# Een korte druk koppelt. Twee korte drukken wissen een opgeslagen koppeling.
+binary_sensor:
+  - id: !extend puck_gpio9_button
+    on_state:
+      then:
+        - lambda: 'id(watermeter_connect).button_changed(x);'
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          id(watermeter_connect).publish(
+              id(water_meter_sensor).get_meter_m3(),
+              id(watermeter_measurement_valid).state && !id(watermeter_interrupted).state &&
+                  !id(watermeter_storage_problem).state);
+
+http_request:
+  verify_ssl: true
+  timeout: 15s
+
+ota:
+  - platform: http_request
+
+update:
+  - platform: http_request
+    id: connect_manifest
+    internal: true
+    source: ${connect_update_manifest_url}
+  - platform: druppelteller_connect
+    id: connect_firmware_update
+    name: "Druppelteller Firmware"
+    manifest_id: connect_manifest
+
+text_sensor:
+  - platform: template
+    name: "DSMR-API pairing"
+    entity_category: diagnostic
+    update_interval: 2s
+    lambda: 'return {id(watermeter_connect).status()};'
+
+button:
+  - platform: template
+    name: "Ontkoppel DSMR-API"
+    entity_category: config
+    on_press:
+      - lambda: 'id(watermeter_connect).clear_pairing();'
+  - platform: template
+    name: "Check for firmware update"
+    entity_category: config
+    on_press:
+      - update.check: connect_firmware_update
+  - platform: template
+    name: "Install firmware update"
+    entity_category: config
+    on_press:
+      - if:
+          condition:
+            and:
+              - wifi.connected:
+              - update.is_available: connect_firmware_update
+          then:
+            - update.perform: connect_firmware_update

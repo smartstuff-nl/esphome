@@ -1,0 +1,272 @@
+# Druppelteller (type puck-led): drie ALS-PT19-sensoren en een groene meetled.
+# Het driefasige meet- en kalibratieprincipe is geïnspireerd op Muino.
+# https://github.com/martijnvwezel/3-phase-muino-sensor
+# PCB 3.0: input_0/A = GPIO0, input_1/B = GPIO3, input_2/C = GPIO4.
+# Groene meetled op GPIO10, WS2812B-statusled op GPIO8 (GRB).
+substitutions:
+  device_name: druppelteller
+  friendly_name: "Druppelteller"
+  device_description: "Watermeterlezer - Water Meter Reader"
+  product_version: "0.1.8"
+  release_build_path: build/druppelteller
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  min_version: 2026.9.1
+  build_path: ${release_build_path}
+  comment: ${device_description}
+  project:
+    name: smartstuff.puck_led
+    version: ${product_version}
+
+esp32:
+  board: esp32-c3-devkitm-1
+  variant: esp32c3
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+dashboard_import:
+  package_import_url: github://smartstuff-nl/esphome/druppelteller.yaml@main
+  import_full_config: false
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/smartstuff-nl/esphome
+      ref: main
+      path: components
+    components: [optical_water_meter_adc, optical_meter_core]
+
+logger:
+  level: INFO
+  hardware_uart: USB_SERIAL_JTAG
+  tx_buffer_size: 1024
+
+api:
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+
+web_server:
+  port: 80
+  local: true
+  log: false
+
+wifi:
+  id: puck_wifi
+  power_save_mode: none
+  reboot_timeout: 0s
+  ap:
+    ssid: ${device_name}
+    ap_timeout: 15s
+
+captive_portal:
+
+improv_serial:
+  next_url: http://{{ip_address}}
+
+sensor:
+  - platform: optical_water_meter_adc
+    id: water_meter_sensor
+    sensor_a_pin: GPIO0
+    sensor_b_pin: GPIO3
+    sensor_c_pin: GPIO4
+    led_pin: GPIO10
+    # Collector op ADC met 10 kOhm naar 3V3 en 22 kOhm / 100 nF naar GND.
+    # Meer licht = lagere ADC; verschil is led uit minus led aan.
+    light_increases: false
+    samples_per_channel: 16
+    # Open tijdens het eerste inleren een kraan om normaal verbruik als positief te leren.
+    reverse_direction: auto
+    # Startwaarde uit de bestaande V200-proef; fysiek controleren per meter.
+    liters_per_cycle: 1.0
+    # Minimum variatie per kanaal tijdens inleren, in ADC-counts.
+    calibration_min_span: 40
+    calibration_cycles: 2
+    phase_hysteresis: 8
+    # Eigen opslag: geen overname van STM32/UART-teller of oude kalibratie.
+    storage_id: 0x504C4544
+    # Publicatie iedere seconde; de meetlus loopt onafhankelijk (~10 paren/s).
+    update_interval: 1s
+    meter_reading:
+      name: "Meter Reading"
+    flow_rate:
+      name: "Water Flow Rate"
+    test_liters:
+      name: "Test Volume"
+    calibration_status:
+      name: "Calibration Status"
+    measurement_valid:
+      id: watermeter_measurement_valid
+      name: "Measurement Valid"
+    sensor_connected:
+      id: watermeter_sensor_connected
+    interrupted:
+      id: watermeter_interrupted
+      name: "Check Meter Reading"
+      device_class: problem
+    storage_problem:
+      id: watermeter_storage_problem
+      name: "Storage Error"
+      device_class: problem
+
+  - platform: uptime
+    name: "Uptime"
+    entity_category: diagnostic
+
+globals:
+  - id: puck_button
+    type: esphome::puck_led::PhysicalButton
+    restore_value: false
+
+binary_sensor:
+  - platform: gpio
+    id: puck_gpio9_button
+    internal: true
+    pin:
+      number: GPIO9
+      mode: INPUT_PULLUP
+      inverted: true
+      ignore_strapping_warning: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on_off: 30ms
+    on_state:
+      then:
+        - lambda: |-
+            using Action = esphome::puck_led::PhysicalButton::Action;
+            const auto action = id(puck_button).update(x, millis());
+            if (action == Action::RESTART) {
+              id(watermeter_restart).press();
+            } else if (action == Action::WIFI_RESET) {
+              id(puck_wifi_reset).press();
+            }
+
+button:
+  - platform: template
+    name: "Confirm Meter Reading"
+    entity_category: config
+    on_press:
+      - lambda: 'id(water_meter_sensor).confirm_meter_reading();'
+  - platform: template
+    name: "Reset Test Volume"
+    entity_category: config
+    on_press:
+      - lambda: 'id(water_meter_sensor).reset_test();'
+  - platform: template
+    name: "Recalibrate Sensor"
+    entity_category: config
+    on_press:
+      - lambda: 'id(water_meter_sensor).relearn();'
+  - platform: restart
+    id: watermeter_restart
+    name: "Restart"
+  - platform: template
+    id: puck_wifi_reset
+    name: "Reset Wi-Fi"
+    entity_category: config
+    on_press:
+      - if:
+          condition:
+            lambda: 'return esphome::puck_led::clear_provisioned_wifi();'
+          then:
+            - button.press: watermeter_restart
+          else:
+            - logger.log:
+                level: ERROR
+                format: "Could not clear Wi-Fi settings. Restart cancelled."
+
+number:
+  - platform: template
+    id: puck_status_brightness
+    name: "RGB Brightness"
+    entity_category: config
+    unit_of_measurement: "%"
+    min_value: 0
+    max_value: 100
+    step: 1
+    mode: slider
+    optimistic: true
+    restore_value: true
+    initial_value: 100
+    update_interval: never
+  - platform: template
+    name: "Set Meter Reading"
+    entity_category: config
+    unit_of_measurement: "m³"
+    min_value: 0
+    max_value: 99999
+    step: 0.001
+    mode: box
+    update_interval: 1s
+    lambda: 'return id(water_meter_sensor).get_meter_m3();'
+    set_action:
+      - lambda: 'id(water_meter_sensor).set_meter_m3(x);'
+
+text_sensor:
+  - platform: template
+    name: "Firmware Version"
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: 'return {"${product_version}"};'
+  - platform: version
+    name: "ESPHome Version"
+    hide_timestamp: true
+
+# RGB-statusled; de groene meetled op GPIO10 wordt uitsluitend door de ADC-driver bestuurd.
+light:
+  - platform: esp32_rmt_led_strip
+    id: puck_status_led
+    internal: true
+    pin:
+      number: GPIO8
+      ignore_strapping_warning: true
+    num_leds: 1
+    chipset: WS2812
+    channel_colors: GRB
+    restore_mode: ALWAYS_OFF
+    default_transition_length: 0s
+    gamma_correct: 1.0
+
+interval:
+  - interval: 100ms
+    then:
+      - lambda: |-
+          using Action = esphome::puck_led::PhysicalButton::Action;
+          const uint32_t now = millis();
+          auto &physical_button = id(puck_button);
+          const float configured = id(puck_status_brightness).has_state() ? id(puck_status_brightness).state : 100.0f;
+          float brightness = physical_button.status_brightness(now, configured);
+          const bool blink_on = (now / 500U) % 2U == 0U;
+          float red = 0.0f, green = 0.0f, blue = 0.0f;
+          bool blinking = false;
+          if (id(watermeter_storage_problem).state || !id(watermeter_sensor_connected).state) {
+            red = 1.0f;
+          } else if (id(water_meter_sensor).is_learning()) {
+            green = 1.0f; blinking = true;
+          } else if (!id(watermeter_measurement_valid).state || id(watermeter_interrupted).state) {
+            red = 1.0f;
+          } else if (!id(puck_wifi).is_connected()) {
+            blue = 1.0f; blinking = true;
+          } else {
+            green = 1.0f;
+          }
+          bool led_on = !blinking || blink_on;
+          const auto action = physical_button.pending_action(now);
+          if (action != Action::NONE) {
+            brightness = 100.0f;
+            red = action == Action::RESTART ? 0.0f : 1.0f;
+            green = action == Action::SHOW_STATUS ? 1.0f : 0.0f;
+            blue = action == Action::WIFI_RESET ? 0.0f : 1.0f;
+            led_on = action != Action::WIFI_RESET || physical_button.reset_flash_on(now);
+          }
+          id(water_meter_sensor).set_status_brightness(brightness);
+          auto call = id(puck_status_led).make_call();
+          call.set_state(led_on);
+          call.set_rgb(red, green, blue);
+          call.set_brightness(brightness / 100.0f);
+          call.set_transition_length(0);
+          call.perform();
