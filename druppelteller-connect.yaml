@@ -2,7 +2,7 @@ packages:
   druppelteller: !include druppelteller.yaml
 
 substitutions:
-  product_version: "0.1.12"
+  product_version: "0.1.13"
   release_build_path: build/druppelteller-connect
   # Gebruik -s connect_update_manifest_url om een lokale proefserver in te stellen.
   connect_update_manifest_url: "https://ota.smart-stuff.nl/drip/manifest.json"
@@ -25,9 +25,13 @@ external_components:
 
 druppelteller_connect:
   id: watermeter_connect
+  local_web_ui: true
 
 web_server:
   version: 3
+  local: false
+  js_url: ""
+  css_include: druppelteller-web.css
   sorting_groups:
     - id: drip_web_water
       name: "Watermeter"
